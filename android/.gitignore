@@ -1,0 +1,6 @@
+.gradle/
+.kotlin/
+**/build/
+.signing/
+local.properties
+!app/src/main/res/drawable-nodpi/*.png

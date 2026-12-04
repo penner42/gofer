@@ -424,3 +424,45 @@ func TestPasskeyRelyingPartyIDServesPlainHTTPLookups(t *testing.T) {
 		t.Fatal("passkeyRelyingPartyID() accepted an origin with a path")
 	}
 }
+
+func TestConfiguredAndroidPasskeyOrigin(t *testing.T) {
+	const (
+		site        = "https://gofer.example"
+		fingerprint = "00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00"
+		android     = "android:apk-key-hash:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+		untrusted   = "android:apk-key-hash:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE"
+	)
+	for _, tc := range []struct {
+		name        string
+		site        string
+		fingerprint string
+		trusted     bool
+	}{
+		{"configured fingerprint", site, "bad," + fingerprint, true},
+		{"malformed fingerprint", site, "01:02", false},
+		{"disabled by default", site, "", false},
+		{"loopback HTTP", "http://localhost:8090", fingerprint, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manager := NewManager(&Config{BaseURL: tc.site, AndroidPasskeyCertSHA256: tc.fingerprint}, nil)
+			registration, err := manager.passkeyRegistrationFactory(tc.site)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertion, err := manager.passkeyAssertionFactory(tc.site)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, origins := range [][]string{
+				registration.(*goWebAuthnRegistration).webAuthn.Config.RPOrigins,
+				assertion.(*goWebAuthnAssertion).webAuthn.Config.RPOrigins,
+			} {
+				if !protocol.IsOriginInHaystack(tc.site, origins) ||
+					protocol.IsOriginInHaystack(android, origins) != tc.trusted ||
+					protocol.IsOriginInHaystack(untrusted, origins) {
+					t.Fatalf("unexpected trusted origins: %v", origins)
+				}
+			}
+		})
+	}
+}

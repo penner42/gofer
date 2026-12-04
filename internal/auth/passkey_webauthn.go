@@ -1,6 +1,9 @@
 package auth
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -65,31 +68,35 @@ type goWebAuthnAssertion struct {
 	webAuthn *webauthn.WebAuthn
 }
 
-func newPasskeyRegistrationCeremony(origin string) (passkeyRegistrationCeremony, error) {
-	instance, err := newPasskeyWebAuthn(origin)
+func newPasskeyRegistrationCeremony(origin string, androidOrigins ...string) (passkeyRegistrationCeremony, error) {
+	instance, err := newPasskeyWebAuthn(origin, androidOrigins...)
 	if err != nil {
 		return nil, err
 	}
 	return &goWebAuthnRegistration{webAuthn: instance}, nil
 }
 
-func newPasskeyAssertionCeremony(origin string) (passkeyAssertionCeremony, error) {
-	instance, err := newPasskeyWebAuthn(origin)
+func newPasskeyAssertionCeremony(origin string, androidOrigins ...string) (passkeyAssertionCeremony, error) {
+	instance, err := newPasskeyWebAuthn(origin, androidOrigins...)
 	if err != nil {
 		return nil, err
 	}
 	return &goWebAuthnAssertion{webAuthn: instance}, nil
 }
 
-func newPasskeyWebAuthn(origin string) (*webauthn.WebAuthn, error) {
+func newPasskeyWebAuthn(origin string, androidOrigins ...string) (*webauthn.WebAuthn, error) {
 	canonicalOrigin, rpID, err := canonicalWebAuthnRelyingParty(origin)
 	if err != nil {
 		return nil, err
 	}
+	origins := []string{canonicalOrigin}
+	if strings.HasPrefix(canonicalOrigin, "https://") {
+		origins = append(origins, androidOrigins...)
+	}
 	instance, err := webauthn.New(&webauthn.Config{
 		RPDisplayName:         "Gofer",
 		RPID:                  rpID,
-		RPOrigins:             []string{canonicalOrigin},
+		RPOrigins:             origins,
 		AttestationPreference: protocol.PreferNoAttestation,
 		AuthenticatorSelection: protocol.AuthenticatorSelection{
 			ResidentKey:      protocol.ResidentKeyRequirementPreferred,
@@ -104,6 +111,19 @@ func newPasskeyWebAuthn(origin string) (*webauthn.WebAuthn, error) {
 		return nil, fmt.Errorf("configure WebAuthn relying party: %w", err)
 	}
 	return instance, nil
+}
+
+// androidPasskeyOrigins converts operator-approved signing fingerprints to the
+// exact origins emitted by Android Credential Manager.
+func androidPasskeyOrigins(fingerprints string) []string {
+	var origins []string
+	for _, fingerprint := range strings.Split(fingerprints, ",") {
+		digest, err := hex.DecodeString(strings.ReplaceAll(strings.TrimSpace(fingerprint), ":", ""))
+		if err == nil && len(digest) == sha256.Size {
+			origins = append(origins, "android:apk-key-hash:"+base64.RawURLEncoding.EncodeToString(digest))
+		}
+	}
+	return origins
 }
 
 func canonicalWebAuthnRelyingParty(origin string) (canonicalOrigin, rpID string, err error) {

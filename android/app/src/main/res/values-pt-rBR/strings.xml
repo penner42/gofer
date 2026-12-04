@@ -1,0 +1,27 @@
+<resources>
+    <string name="app_name">Gofer</string>
+    <string name="notifications">Notificações</string>
+    <string name="reload">Recarregar</string>
+    <string name="server_change">Trocar de servidor</string>
+    <string name="server_address">Endereço do servidor Gofer</string>
+    <string name="server_hint">https://gofer.example</string>
+    <string name="connect">Conectar</string>
+    <string name="server_invalid">Digite o endereço HTTPS do seu servidor Gofer.</string>
+    <string name="external_sign_in">Este provedor de login exige um navegador externo. Use uma senha ou chave de acesso do Gofer aqui.</string>
+    <string name="cannot_open_link">Nenhum app pode abrir este link.</string>
+    <string name="cannot_load_server">Não foi possível carregar o Gofer. Verifique o endereço do servidor e recarregue.</string>
+    <string name="push_intro">Ative as notificações neste dispositivo usando as configurações de Web Push da sua conta. É necessário um distribuidor UnifiedPush.</string>
+    <string name="push_enable">Ativar</string>
+    <string name="push_disable">Desativar neste dispositivo</string>
+    <string name="push_test">Enviar teste</string>
+    <string name="push_permission">Permita as notificações do Gofer nas configurações do Android.</string>
+    <string name="push_ready">Este dispositivo está registrado para receber notificações do Gofer.</string>
+    <string name="push_pending">Aguardando o distribuidor de notificações push.</string>
+    <string name="push_failed">Não foi possível registrar este dispositivo. Verifique o distribuidor de notificações push e tente novamente.</string>
+    <string name="push_needs_distributor">Instale e configure um distribuidor UnifiedPush e tente novamente.</string>
+    <string name="push_needs_server">Seu servidor Gofer precisa ter o Web Push configurado para que este dispositivo receba notificações.</string>
+    <string name="push_sign_in">Entre no Gofer, verifique sua conexão e tente novamente.</string>
+    <string name="push_test_sent">Notificação de teste enviada.</string>
+    <string name="push_test_failed">Não foi possível enviar uma notificação de teste.</string>
+    <string name="push_new">Nova notificação</string>
+</resources>

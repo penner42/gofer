@@ -97,6 +97,8 @@ There are three auth modes:
 
 **Binary.** Download one from the [releases page](https://github.com/cristianadrielbraun/gofer/releases) and start it. Then open `http://localhost:8090`. The terminal prints a setup token for the first sign-in.
 
+**Android.** The [Android app setup guide](android/README.md) covers in-app sign-in, passkeys, and native notifications.
+
 **Docker.** There are images for amd64 and arm64 at `ghcr.io/cristianadrielbraun/gofer`. Set `GOFER_BASE_URL` in the example [`compose.yaml`](./compose.yaml), then:
 
 ```sh

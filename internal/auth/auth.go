@@ -215,17 +215,18 @@ func ContextWithSession(ctx context.Context, session *Session) context.Context {
 }
 
 type Config struct {
-	Mode                 Mode
-	Enabled              bool
-	SetupToken           string
-	GoogleLoginClient    *oauth2.Config
-	MicrosoftLoginClient *oauth2.Config
-	MicrosoftLoginTenant string
-	OIDCLoginClient      *oauth2.Config
-	OIDCLoginIssuer      string
-	OIDCLoginName        string
-	BaseURL              string
-	SecureCookies        bool
+	Mode                     Mode
+	Enabled                  bool
+	SetupToken               string
+	GoogleLoginClient        *oauth2.Config
+	MicrosoftLoginClient     *oauth2.Config
+	MicrosoftLoginTenant     string
+	OIDCLoginClient          *oauth2.Config
+	OIDCLoginIssuer          string
+	OIDCLoginName            string
+	BaseURL                  string
+	SecureCookies            bool
+	AndroidPasskeyCertSHA256 string
 }
 
 func LoadConfig(baseURL string) *Config {
@@ -236,10 +237,11 @@ func LoadConfig(baseURL string) *Config {
 	}
 
 	cfg := &Config{
-		Enabled:    enabled,
-		Mode:       Mode(strings.ToLower(strings.TrimSpace(os.Getenv("GOFER_AUTH_MODE")))),
-		SetupToken: os.Getenv("GOFER_SETUP_TOKEN"),
-		BaseURL:    baseURL,
+		Enabled:                  enabled,
+		Mode:                     Mode(strings.ToLower(strings.TrimSpace(os.Getenv("GOFER_AUTH_MODE")))),
+		SetupToken:               os.Getenv("GOFER_SETUP_TOKEN"),
+		BaseURL:                  baseURL,
+		AndroidPasskeyCertSHA256: os.Getenv("GOFER_ANDROID_PASSKEY_CERT_SHA256"),
 	}
 
 	// Without either setting, Gofer protects its one profile with a login.
@@ -367,17 +369,25 @@ func NewManager(config *Config, db *storage.DB, dependencies ...Dependencies) *M
 			config.OIDCLoginIssuer, config.OIDCLoginClient.ClientID,
 		)
 	}
+	var androidOrigins []string
+	if config != nil {
+		androidOrigins = androidPasskeyOrigins(config.AndroidPasskeyCertSHA256)
+	}
 	return &Manager{
-		config:                     config,
-		db:                         db,
-		clock:                      deps.Clock,
-		tokens:                     deps.Tokens,
-		bucketHashKey:              deps.BucketHashKey,
-		googleIDTokenVerifier:      deps.GoogleIDTokenVerifier,
-		microsoftIDTokenVerifier:   deps.MicrosoftIDTokenVerifier,
-		oidcIDTokenVerifier:        deps.OIDCIDTokenVerifier,
-		passkeyRegistrationFactory: newPasskeyRegistrationCeremony,
-		passkeyAssertionFactory:    newPasskeyAssertionCeremony,
+		config:                   config,
+		db:                       db,
+		clock:                    deps.Clock,
+		tokens:                   deps.Tokens,
+		bucketHashKey:            deps.BucketHashKey,
+		googleIDTokenVerifier:    deps.GoogleIDTokenVerifier,
+		microsoftIDTokenVerifier: deps.MicrosoftIDTokenVerifier,
+		oidcIDTokenVerifier:      deps.OIDCIDTokenVerifier,
+		passkeyRegistrationFactory: func(origin string) (passkeyRegistrationCeremony, error) {
+			return newPasskeyRegistrationCeremony(origin, androidOrigins...)
+		},
+		passkeyAssertionFactory: func(origin string) (passkeyAssertionCeremony, error) {
+			return newPasskeyAssertionCeremony(origin, androidOrigins...)
+		},
 		// Audit events name themselves, so the token generator's sequence
 		// (deterministic in tests) is the same with or without them.
 		audit: audit.NewWriter(audit.DeriveKey(deps.BucketHashKey), audit.WithClock(deps.Clock.Now)),

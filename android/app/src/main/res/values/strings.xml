@@ -1,0 +1,27 @@
+<resources>
+    <string name="app_name">Gofer</string>
+    <string name="notifications">Notifications</string>
+    <string name="reload">Reload</string>
+    <string name="server_change">Change server</string>
+    <string name="server_address">Gofer server address</string>
+    <string name="server_hint">https://gofer.example</string>
+    <string name="connect">Connect</string>
+    <string name="server_invalid">Enter the HTTPS address of your Gofer server.</string>
+    <string name="external_sign_in">This sign-in provider requires an external browser. Use a Gofer password or passkey here.</string>
+    <string name="cannot_open_link">No app can open this link.</string>
+    <string name="cannot_load_server">Could not load Gofer. Check the server address and reload.</string>
+    <string name="push_intro">Enable notifications on this device using your account’s Web Push settings. A UnifiedPush distributor is required.</string>
+    <string name="push_enable">Enable</string>
+    <string name="push_disable">Disable on this device</string>
+    <string name="push_test">Send test</string>
+    <string name="push_permission">Allow Gofer notifications in Android settings.</string>
+    <string name="push_ready">This device is registered for Gofer notifications.</string>
+    <string name="push_pending">Waiting for the push distributor.</string>
+    <string name="push_failed">Could not register this device. Check the push distributor and try again.</string>
+    <string name="push_needs_distributor">Install and set up a UnifiedPush distributor, then try again.</string>
+    <string name="push_needs_server">Your Gofer server needs Web Push configured before this device can receive notifications.</string>
+    <string name="push_sign_in">Sign in to Gofer and check your connection, then try again.</string>
+    <string name="push_test_sent">Test notification sent.</string>
+    <string name="push_test_failed">Could not send a test notification.</string>
+    <string name="push_new">New notification</string>
+</resources>

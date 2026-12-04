@@ -1,0 +1,27 @@
+<resources>
+    <string name="app_name">Gofer</string>
+    <string name="notifications">Notificaciones</string>
+    <string name="reload">Volver a cargar</string>
+    <string name="server_change">Cambiar de servidor</string>
+    <string name="server_address">Dirección del servidor de Gofer</string>
+    <string name="server_hint">https://gofer.example</string>
+    <string name="connect">Conectar</string>
+    <string name="server_invalid">Introduce la dirección HTTPS de tu servidor de Gofer.</string>
+    <string name="external_sign_in">Este proveedor de inicio de sesión requiere un navegador externo. Usa una contraseña o llave de acceso de Gofer aquí.</string>
+    <string name="cannot_open_link">Ninguna aplicación puede abrir este enlace.</string>
+    <string name="cannot_load_server">No se pudo cargar Gofer. Comprueba la dirección del servidor y vuelve a cargar.</string>
+    <string name="push_intro">Activa las notificaciones en este dispositivo con los ajustes de notificaciones push web de tu cuenta. Se requiere un distribuidor UnifiedPush.</string>
+    <string name="push_enable">Activar</string>
+    <string name="push_disable">Desactivar en este dispositivo</string>
+    <string name="push_test">Enviar prueba</string>
+    <string name="push_permission">Permite las notificaciones de Gofer en los ajustes de Android.</string>
+    <string name="push_ready">Este dispositivo está registrado para recibir notificaciones de Gofer.</string>
+    <string name="push_pending">Esperando al distribuidor de notificaciones push.</string>
+    <string name="push_failed">No se pudo registrar este dispositivo. Comprueba el distribuidor de notificaciones push y vuelve a intentarlo.</string>
+    <string name="push_needs_distributor">Instala y configura un distribuidor UnifiedPush y vuelve a intentarlo.</string>
+    <string name="push_needs_server">Tu servidor de Gofer debe tener configuradas las notificaciones push web para que este dispositivo pueda recibirlas.</string>
+    <string name="push_sign_in">Inicia sesión en Gofer, comprueba la conexión y vuelve a intentarlo.</string>
+    <string name="push_test_sent">Se envió la notificación de prueba.</string>
+    <string name="push_test_failed">No se pudo enviar la notificación de prueba.</string>
+    <string name="push_new">Nueva notificación</string>
+</resources>
