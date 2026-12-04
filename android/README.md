@@ -13,6 +13,9 @@ WebView and your passkey provider up to date for passkey support.
 
 Password and authenticator app sign-in use the existing Gofer server.
 
+If Gofer can't reach the server, touch and hold the Gofer icon in your Android
+launcher and choose **This device → Change server**.
+
 ### Enable passkeys
 
 1. Find the SHA-256 certificate fingerprint of the installed APK by running
@@ -59,9 +62,9 @@ both relations above and the exact signing fingerprint of the installed APK.
 1. Set up a [UnifiedPush distributor](https://unifiedpush.org/users/distributors/)
    that supports encrypted Web Push and exposes a public HTTPS endpoint
    reachable by Gofer. Keep the distributor running for background delivery.
-2. Sign in and open **Notifications** in the Android app menu. Choose **Enable**
-   and grant Android notification permission. This enables Web Push delivery
-   in the Gofer account's notification settings.
+2. Sign in and open **Settings → This device → Notifications**. Choose **Enable**
+   and grant Android notification permission. This enables Web Push delivery in
+   the Gofer account's notification settings.
 3. Open the same menu and choose **Send test**. Press Home to confirm the
    notification also arrives when Gofer is in the background. Tap it to open
    Gofer.

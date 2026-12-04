@@ -1,4 +1,5 @@
 <resources>
+    <string name="device_settings">Este dispositivo</string>
     <string name="app_name">Gofer</string>
     <string name="notifications">Notificaciones</string>
     <string name="reload">Volver a cargar</string>

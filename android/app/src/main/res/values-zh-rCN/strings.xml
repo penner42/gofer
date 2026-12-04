@@ -1,4 +1,5 @@
 <resources>
+    <string name="device_settings">此设备</string>
     <string name="app_name">Gofer</string>
     <string name="notifications">通知</string>
     <string name="reload">重新加载</string>

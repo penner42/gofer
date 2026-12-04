@@ -1,0 +1,11 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="device_settings"
+        android:icon="@android:drawable/ic_menu_preferences"
+        android:shortcutShortLabel="@string/device_settings">
+        <intent
+            android:action="com.gofermail.android.OPEN_DEVICE_SETTINGS"
+            android:targetPackage="com.gofermail.android"
+            android:targetClass="com.gofermail.android.MainActivity" />
+    </shortcut>
+</shortcuts>

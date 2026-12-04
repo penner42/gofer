@@ -9,8 +9,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
-import android.view.Menu
-import android.view.MenuItem
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
@@ -25,13 +23,22 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
+    private lateinit var content: FrameLayout
     private var server: Server? = null
     private var webView: WebView? = null
+    private var deviceSettingsDialog: AlertDialog? = null
+    private var serverDialog: AlertDialog? = null
     private var filePicker: ValueCallback<Array<Uri>>? = null
     private var failedPage: String? = null
     private var recoveringServer = false
@@ -50,6 +57,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        content = FrameLayout(this)
+        ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+            val safe = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        setContentView(content)
         onBackPressedDispatcher.addCallback(this, webBack)
         server = getSharedPreferences("app", MODE_PRIVATE).getString("server", null)
             ?.let(Server::fromInput)
@@ -57,6 +75,7 @@ class MainActivity : ComponentActivity() {
             showServerDialog()
         } else {
             openServer(server!!, savedInstanceState)
+            openDeviceSettingsFromIntent()
         }
     }
 
@@ -71,6 +90,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        deviceSettingsDialog?.dismiss()
+        serverDialog?.dismiss()
         filePicker?.onReceiveValue(null)
         disposeWebView()
         super.onDestroy()
@@ -79,30 +100,32 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        openDeviceSettingsFromIntent()
         notificationPage()?.let { webView?.loadUrl(it) }
     }
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menu.add(Menu.NONE, NOTIFICATIONS, Menu.NONE, R.string.notifications)
-        menu.add(Menu.NONE, RELOAD, Menu.NONE, R.string.reload)
-        menu.add(Menu.NONE, SERVER, Menu.NONE, R.string.server_change)
-        return true
+    private fun openDeviceSettingsFromIntent() {
+        if (intent.action != OPEN_DEVICE_SETTINGS) return
+        intent.action = null
+        if (server != null) showDeviceSettings()
     }
 
-    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
-        menu.findItem(NOTIFICATIONS).isEnabled = server != null && !recoveringServer
-        menu.findItem(RELOAD).isEnabled = webView != null
-        return super.onPrepareOptionsMenu(menu)
-    }
-
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        when (item.itemId) {
-            NOTIFICATIONS -> showNotificationDialog()
-            RELOAD -> failedPage?.let { webView?.loadUrl(it) } ?: webView?.reload()
-            SERVER -> showServerDialog()
-            else -> return super.onOptionsItemSelected(item)
-        }
-        return true
+    private fun showDeviceSettings() {
+        if (isFinishing || isDestroyed || recoveringServer ||
+            deviceSettingsDialog?.isShowing == true || serverDialog?.isShowing == true) return
+        val options = listOf(
+            R.string.notifications to { showNotificationDialog() },
+            R.string.server_change to { showServerDialog() },
+            R.string.reload to { failedPage?.let { webView?.loadUrl(it) } ?: webView?.reload() }
+        )
+        deviceSettingsDialog = AlertDialog.Builder(this)
+            .setTitle(R.string.device_settings)
+            .setItems(options.map { getText(it.first) }.toTypedArray()) { dialog, index ->
+                dialog.dismiss()
+                options[index].second()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     @Suppress("SetJavaScriptEnabled")
@@ -125,6 +148,7 @@ class MainActivity : ComponentActivity() {
                 web.settings, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_APP
             )
         }
+        val settingsScript = installDeviceSettings(web, selected)
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (selected.page(request.url.toString()) != null) return false
@@ -156,6 +180,7 @@ class MainActivity : ComponentActivity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 if (selected.page(url) != null) {
+                    settingsScript?.let { view.evaluateJavascript(it, null) }
                     CookieManager.getInstance().flush()
                     PushSubscriptions.checkSession(applicationContext, selected)
                 }
@@ -165,6 +190,7 @@ class MainActivity : ComponentActivity() {
                 if (request.isForMainFrame) {
                     failedPage = selected.page(request.url.toString())?.toString()
                     showMessage(R.string.cannot_load_server)
+                    showDeviceSettings()
                 }
             }
         }
@@ -185,10 +211,25 @@ class MainActivity : ComponentActivity() {
             }
         }
         val notification = notificationPage()
-        setContentView(web)
+        content.addView(web, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
         if (notification != null) web.loadUrl(notification)
         else if (state == null || web.restoreState(state) == null) web.loadUrl(selected.origin.toString())
-        invalidateOptionsMenu()
+    }
+
+    private fun installDeviceSettings(web: WebView, selected: Server): String? {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return null
+        WebViewCompat.addWebMessageListener(web, "GoferAndroidSettings", setOf(selected.origin.toString())) {
+                view, message, origin, mainFrame, _ ->
+            if (view === webView && mainFrame && selected.page(origin.toString()) != null &&
+                message.type == WebMessageCompat.TYPE_STRING && message.data == "open") {
+                showDeviceSettings()
+            }
+        }
+        val script = resources.openRawResource(R.raw.device_settings).bufferedReader().use { it.readText() }
+        val label = JSONObject.quote(getString(R.string.device_settings))
+        return "($script)($label)"
     }
 
     private fun disposeWebView() {
@@ -210,7 +251,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showServerDialog() {
-        if (recoveringServer) return
+        if (recoveringServer || serverDialog?.isShowing == true) return
         val input = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setSingleLine()
@@ -240,6 +281,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        serverDialog = dialog
         dialog.show()
     }
 
@@ -250,7 +292,6 @@ class MainActivity : ComponentActivity() {
             return
         }
         recoveringServer = true
-        invalidateOptionsMenu()
         PushSubscriptions.disable(applicationContext, previous) {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
@@ -311,8 +352,6 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val NOTIFICATIONS = 1
-        private const val RELOAD = 2
-        private const val SERVER = 3
+        private const val OPEN_DEVICE_SETTINGS = "com.gofermail.android.OPEN_DEVICE_SETTINGS"
     }
 }
