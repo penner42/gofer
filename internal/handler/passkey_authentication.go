@@ -187,27 +187,7 @@ func (h *Handler) handleSecurityPasskeyStepUpFinish(w http.ResponseWriter, r *ht
 		responseJSON, loginSource(r), r.UserAgent(),
 	)
 	if err != nil {
-		var throttleError *auth.LoginThrottleError
-		var validationError *auth.PasskeyAuthenticationValidationError
-		switch {
-		case errors.As(err, &throttleError):
-			auth.ClearSecurityChallengeCookie(w, h.auth.Config().SecureCookies)
-			setPasskeyRetryAfter(w, throttleError)
-			writePasskeyJSONErrorFor(w, r, http.StatusTooManyRequests, passkeyLoginFailureMessage)
-		case errors.Is(err, auth.ErrPasskeyCloneWarning):
-			auth.ClearSecurityChallengeCookie(w, h.auth.Config().SecureCookies)
-			writePasskeyJSONErrorFor(w, r, http.StatusUnauthorized, "This passkey can no longer be used safely. Use your authenticator code and replace it.")
-		case errors.As(err, &validationError):
-			auth.ClearSecurityChallengeCookie(w, h.auth.Config().SecureCookies)
-			writePasskeyJSONErrorFor(w, r, http.StatusUnauthorized, passkeyLoginFailureMessage)
-		case errors.Is(err, auth.ErrPasskeyAuthenticationInvalid):
-			auth.ClearSecurityChallengeCookie(w, h.auth.Config().SecureCookies)
-			writePasskeyJSONErrorFor(w, r, http.StatusGone, "That passkey request expired or was already used. Start again.")
-		case errors.Is(err, auth.ErrSecuritySessionInvalid):
-			auth.ClearSessionCookie(w, h.auth.Config().SecureCookies)
-			auth.ClearSecurityChallengeCookie(w, h.auth.Config().SecureCookies)
-			writePasskeyJSONErrorFor(w, r, http.StatusUnauthorized, "Your session expired. Sign in again.")
-		default:
+		if !h.writeSecurityPasskeyStepUpError(w, r, err) {
 			log.Printf("finish passkey security step-up: %v", err)
 			writePasskeyJSONErrorFor(w, r, http.StatusInternalServerError, "Unable to verify this session right now.")
 		}
@@ -217,6 +197,32 @@ func (h *Handler) handleSecurityPasskeyStepUpFinish(w http.ResponseWriter, r *ht
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"redirect": "/settings/security?verified=1"})
+}
+
+func (h *Handler) writeSecurityPasskeyStepUpError(w http.ResponseWriter, r *http.Request, err error) bool {
+	var throttleError *auth.LoginThrottleError
+	var validationError *auth.PasskeyAuthenticationValidationError
+	var status int
+	var message string
+	switch {
+	case errors.As(err, &throttleError):
+		setPasskeyRetryAfter(w, throttleError)
+		status, message = http.StatusTooManyRequests, passkeyLoginFailureMessage
+	case errors.Is(err, auth.ErrPasskeyCloneWarning):
+		status, message = http.StatusUnauthorized, "This passkey can no longer be used safely. Use your authenticator code and replace it."
+	case errors.As(err, &validationError):
+		status, message = http.StatusUnauthorized, passkeyLoginFailureMessage
+	case errors.Is(err, auth.ErrPasskeyAuthenticationInvalid):
+		status, message = http.StatusGone, "That passkey request expired or was already used. Start again."
+	case errors.Is(err, auth.ErrSecuritySessionInvalid), errors.Is(err, auth.ErrSessionNotActive):
+		auth.ClearSessionCookie(w, h.auth.Config().SecureCookies)
+		status, message = http.StatusUnauthorized, "Your session expired. Sign in again."
+	default:
+		return false
+	}
+	auth.ClearSecurityChallengeCookie(w, h.auth.Config().SecureCookies)
+	writePasskeyJSONErrorFor(w, r, status, message)
+	return true
 }
 
 func setPasskeyRetryAfter(w http.ResponseWriter, throttleError *auth.LoginThrottleError) {

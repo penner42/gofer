@@ -18,6 +18,16 @@ type PasswordChangeOptions struct {
 	CurrentPassword string
 	NewPassword     string
 	UserAgent       string
+	Passkey         *PasswordChangePasskeyConfirmation
+}
+
+// PasswordChangePasskeyConfirmation carries the assertion for a session-bound
+// passkey challenge. The assertion must be verified before replacing a password.
+type PasswordChangePasskeyConfirmation struct {
+	ChallengeToken string
+	Origin         string
+	ResponseJSON   []byte
+	Source         string
 }
 
 type PasswordChangeResult struct {
@@ -31,11 +41,9 @@ type passwordChangeCandidate struct {
 	username     string
 }
 
-// ChangePassword verifies the current local credential and atomically replaces
-// it, revokes every other session, rotates the current session, and emits a
-// credential event. Single-factor accounts receive fresh password step-up
-// metadata; MFA-required accounts must present and preserve a recent strong
-// step-up.
+// ChangePassword confirms the change with the current password or a fresh
+// passkey assertion. It atomically replaces the password, revokes other
+// sessions, rotates the current session, and records the change.
 func (m *Manager) ChangePassword(ctx context.Context, options PasswordChangeOptions) (*PasswordChangeResult, error) {
 	candidate, err := m.passwordChangeCandidate(ctx, options.SessionToken)
 	if err != nil {
@@ -45,33 +53,37 @@ func (m *Manager) ChangePassword(ctx context.Context, options PasswordChangeOpti
 		return nil, ErrCurrentPasswordInvalid
 	}
 
-	matches, _, err := VerifyPassword(candidate.passwordHash, options.CurrentPassword)
-	if err != nil || !matches {
-		if eventErr := m.runSecurityTransition(ctx, SecurityTransitionCredentialChange, func(tx *sql.Tx) error {
-			current, err := m.currentSecuritySession(ctx, tx, options.SessionToken, m.clock.Now().UTC(), false, true)
-			if err != nil {
-				return err
-			}
-			if current.ID != candidate.session.ID || current.UserID != candidate.session.UserID {
-				return ErrSessionNotActive
-			}
-			return m.appendTransitionEvent(ctx, tx, current.UserID, current.UserID, current.ID, AuthEventCredentialChanged, false, AuthEventReasonInvalidCredentials, transitionEventMetadata{Method: AuthenticationMethodPassword})
-		}); eventErr != nil {
-			return nil, eventErr
-		}
-		return nil, ErrCurrentPasswordInvalid
+	if options.Passkey != nil {
+		proof := options.Passkey
+		err = m.FinishPasskeyStepUp(ctx, proof.ChallengeToken, options.SessionToken, proof.Origin,
+			proof.ResponseJSON, proof.Source, options.UserAgent)
+	} else {
+		err = m.verifyCurrentPasswordForChange(ctx, candidate, options)
 	}
+	if err != nil {
+		return nil, err
+	}
+
 	preparedPassword, err := PrepareNewPassword(options.NewPassword, PasswordPolicyContext{
 		Username: candidate.username,
 	})
 	if err != nil {
 		return nil, err
 	}
-	preparedCurrent, err := normalizePasswordForHashing(options.CurrentPassword)
-	if err != nil {
-		return nil, ErrCurrentPasswordInvalid
+	unchanged := false
+	if options.Passkey != nil {
+		unchanged, _, err = VerifyPassword(candidate.passwordHash, preparedPassword)
+		if err != nil {
+			return nil, fmt.Errorf("compare changed password with stored credential: %w", err)
+		}
+	} else {
+		preparedCurrent, err := normalizePasswordForHashing(options.CurrentPassword)
+		if err != nil {
+			return nil, ErrCurrentPasswordInvalid
+		}
+		unchanged = preparedPassword == preparedCurrent
 	}
-	if preparedPassword == preparedCurrent {
+	if unchanged {
 		return nil, ErrPasswordUnchanged
 	}
 	newPasswordHash, err := HashPassword(preparedPassword)
@@ -79,6 +91,30 @@ func (m *Manager) ChangePassword(ctx context.Context, options PasswordChangeOpti
 		return nil, fmt.Errorf("hash changed password: %w", err)
 	}
 
+	return m.replacePassword(ctx, candidate, options, newPasswordHash)
+}
+
+func (m *Manager) verifyCurrentPasswordForChange(ctx context.Context, candidate *passwordChangeCandidate, options PasswordChangeOptions) error {
+	matches, _, err := VerifyPassword(candidate.passwordHash, options.CurrentPassword)
+	if err == nil && matches {
+		return nil
+	}
+	if err := m.runSecurityTransition(ctx, SecurityTransitionCredentialChange, func(tx *sql.Tx) error {
+		current, err := m.currentSecuritySession(ctx, tx, options.SessionToken, m.clock.Now().UTC(), false, true)
+		if err != nil {
+			return err
+		}
+		if current.ID != candidate.session.ID || current.UserID != candidate.session.UserID {
+			return ErrSessionNotActive
+		}
+		return m.appendTransitionEvent(ctx, tx, current.UserID, current.UserID, current.ID, AuthEventCredentialChanged, false, AuthEventReasonInvalidCredentials, transitionEventMetadata{Method: AuthenticationMethodPassword})
+	}); err != nil {
+		return err
+	}
+	return ErrCurrentPasswordInvalid
+}
+
+func (m *Manager) replacePassword(ctx context.Context, candidate *passwordChangeCandidate, options PasswordChangeOptions, newPasswordHash string) (*PasswordChangeResult, error) {
 	sessionID, err := m.tokens.ID()
 	if err != nil {
 		return nil, fmt.Errorf("generate changed-password session ID: %w", err)
@@ -92,11 +128,11 @@ func (m *Manager) ChangePassword(ctx context.Context, options PasswordChangeOpti
 		return nil, fmt.Errorf("generate password-change event ID: %w", err)
 	}
 
-	now := m.clock.Now().UTC()
 	userAgent := boundedUserAgent(options.UserAgent)
 	var changedSession *Session
 	var revokedSessions int64
 	err = m.runSecurityTransition(ctx, SecurityTransitionCredentialChange, func(tx *sql.Tx) error {
+		now := m.clock.Now().UTC()
 		current, err := scanSession(tx.QueryRowContext(ctx, sessionSelect+`
 			WHERE token_hash = ? AND revoked_at IS NULL
 			  AND idle_expires_at > ? AND absolute_expires_at > ?
@@ -123,7 +159,11 @@ func (m *Manager) ChangePassword(ctx context.Context, options PasswordChangeOpti
 			}
 			return err
 		}
-		if policy.RequiresMFA && !hasRecentSecurityStepUp(current, policy, now) {
+		preserveStepUp := policy.RequiresMFA || options.Passkey != nil
+		if preserveStepUp && !hasRecentSecurityStepUp(current, policy, now) {
+			return ErrRecentStepUpRequired
+		}
+		if options.Passkey != nil && current.StepUpMethod != AuthenticationMethodPasskey {
 			return ErrRecentStepUpRequired
 		}
 
@@ -211,7 +251,7 @@ func (m *Manager) ChangePassword(ctx context.Context, options PasswordChangeOpti
 		}
 		stepUpAt := now
 		stepUpMethod := AuthenticationMethodPassword
-		if policy.RequiresMFA {
+		if preserveStepUp {
 			stepUpAt = current.StepUpAt.UTC()
 			stepUpMethod = current.StepUpMethod
 		}
@@ -230,13 +270,17 @@ func (m *Manager) ChangePassword(ctx context.Context, options PasswordChangeOpti
 			return fmt.Errorf("insert changed-password session: %w", err)
 		}
 
+		eventMetadata := "{}"
+		if options.Passkey != nil {
+			eventMetadata = `{"factor":"passkey"}`
+		}
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO auth_events (
 				id, occurred_at, actor_user_id, subject_user_id, session_id,
 				event_type, success, reason, user_agent, metadata_json
-			) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, '{}')`,
+			) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
 			eventID, now, current.UserID, current.UserID, sessionID,
-			AuthEventCredentialChanged, AuthEventReasonChallengeVerified, userAgent,
+			AuthEventCredentialChanged, AuthEventReasonChallengeVerified, userAgent, eventMetadata,
 		); err != nil {
 			return fmt.Errorf("record password-change event: %w", err)
 		}

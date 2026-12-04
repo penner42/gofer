@@ -4832,6 +4832,7 @@
   "security.passkeys.verify_note": "添加或移除通行密钥前，请先在上方验证此登录会话。",
   "security.password.change": "更改密码",
   "security.password.change_description": "更改密码会使其他所有浏览器和设备退出登录。此浏览器会获得一个新的登录会话。",
+  "security.password.change_with_passkey": "使用通行密钥更改",
   "security.password.confirm": "确认新密码",
   "security.password.current": "当前密码",
   "security.password.has": "此账户可以使用密码登录。",

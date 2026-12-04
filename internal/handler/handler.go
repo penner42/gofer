@@ -4067,7 +4067,7 @@ func (h *Handler) renderPasswordSecurityTab(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	for _, path := range []string{
-		passwordChangePath, securityStepUpPath, securityTOTPStartPath, securityTOTPConfirmPath,
+		passwordChangePath, passwordChangePasskeyPath, securityStepUpPath, securityTOTPStartPath, securityTOTPConfirmPath,
 		securityTOTPDisablePath, securityPasskeyTOTPPath, securityRecoveryStartPath, securityRecoveryCompletePath,
 		securityRecoveryRevokePath, securityManagementCancelPath, securityPasskeyStartPath,
 		securityPasskeyFinishPath, securityPasskeyStepUpStartPath, securityPasskeyStepUpFinishPath,

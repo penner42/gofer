@@ -4832,6 +4832,7 @@
   "security.passkeys.verify_note": "Verifica esta sesión arriba antes de añadir o quitar llaves de acceso.",
   "security.password.change": "Cambiar contraseña",
   "security.password.change_description": "Al cambiar la contraseña se cierra la sesión en todos los demás navegadores y dispositivos. Este navegador recibe una sesión nueva.",
+  "security.password.change_with_passkey": "Cambiar con una llave de acceso",
   "security.password.confirm": "Confirma la contraseña nueva",
   "security.password.current": "Contraseña actual",
   "security.password.has": "Esta cuenta puede iniciar sesión con una contraseña.",

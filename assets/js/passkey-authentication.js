@@ -68,13 +68,25 @@
     form.dataset.passkeyAuthenticationBound = "true";
     const status = form.querySelector("[data-passkey-authentication-status]");
     const submit = form.querySelector("button[type='submit']");
+    const passwordChange = form.hasAttribute("data-passkey-password-change");
+    const dialog = passwordChange ? form.closest("dialog") : null;
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
+      if (submit.disabled) return;
       if (!window.PublicKeyCredential || !navigator.credentials?.get) {
         status.textContent = `${goferT("js.signin.passkey.unsupported")} ${form.dataset.fallback || ""}`.trim();
         return;
       }
+      const newPassword = passwordChange ? form.elements.namedItem("new_password").value : null;
+      const confirmPassword = passwordChange ? form.elements.namedItem("confirm_password").value : null;
+      if (newPassword !== confirmPassword) {
+        status.textContent = form.dataset.passwordMismatch;
+        return;
+      }
+      const controller = dialog ? new AbortController() : null;
+      const cancel = () => controller.abort();
+      dialog?.addEventListener("close", cancel);
       submit.disabled = true;
       status.textContent = goferT("js.signin.passkey.waiting");
       try {
@@ -94,11 +106,18 @@
           credentials: "same-origin",
           headers: startHeaders,
           body,
+          signal: controller?.signal,
         });
         if (!start.ok) {
           throw new Error(await readError(start, goferT("js.signin.passkey.start_failed")));
         }
-        const credential = await navigator.credentials.get(parseRequestOptions(await start.json()));
+        const options = parseRequestOptions(await start.json());
+        const credential = await navigator.credentials.get({ ...options, signal: controller?.signal });
+        if (dialog && (!dialog.open || controller.signal.aborted || !form.isConnected)) {
+          submit.disabled = false;
+          status.textContent = "";
+          return;
+        }
         if (!credential) {
           throw new Error(goferT("js.signin.passkey.none_selected"));
         }
@@ -107,26 +126,35 @@
         if (form.dataset.finishCsrf) {
           finishHeaders["X-CSRF-Token"] = form.dataset.finishCsrf;
         }
+        const assertion = serializeAssertion(credential);
         const finish = await fetch(form.dataset.finishPath, {
           method: "POST",
           credentials: "same-origin",
           headers: finishHeaders,
-          body: JSON.stringify(serializeAssertion(credential)),
+          body: JSON.stringify(passwordChange ? {
+            assertion,
+            new_password: newPassword,
+            confirm_password: confirmPassword,
+          } : assertion),
         });
         if (!finish.ok) {
           throw new Error(await readError(finish, goferT("js.signin.passkey.verify_failed")));
         }
         const result = await finish.json();
         // A page with a change waiting for this verification sends it instead.
-        if (!form.dispatchEvent(new CustomEvent("gofer:verified", { bubbles: true, cancelable: true }))) return;
+        if (!passwordChange && !form.dispatchEvent(new CustomEvent("gofer:verified", { bubbles: true, cancelable: true }))) return;
         window.location.assign(form.dataset.successRedirect || result.redirect || "/");
       } catch (error) {
-        if (error?.name === "NotAllowedError") {
+        if (controller?.signal.aborted) {
+          status.textContent = "";
+        } else if (error?.name === "NotAllowedError") {
           status.textContent = `${goferT("js.signin.passkey.cancelled")} ${form.dataset.fallback || ""}`.trim();
         } else {
           status.textContent = error?.message || `${goferT("js.signin.passkey.verify_failed")} ${form.dataset.fallback || ""}`.trim();
         }
         submit.disabled = false;
+      } finally {
+        dialog?.removeEventListener("close", cancel);
       }
     });
   };

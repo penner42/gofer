@@ -219,6 +219,110 @@ func TestChangePasswordRequiresRecentStrongStepUpForMFAAccounts(t *testing.T) {
 	})
 }
 
+func TestChangePasswordWithPasskeyRequiresAnAssertionForThisSession(t *testing.T) {
+	const origin = "https://gofer.example"
+	const source = "198.51.100.30"
+	for _, test := range []struct {
+		name        string
+		newPassword string
+		requireMFA  bool
+		verifiedMFA bool
+		wantError   error
+	}{
+		{name: "replaces the password", newPassword: changedPasswordTestValue},
+		{name: "rejects the current password as the replacement", newPassword: passwordLoginTestPassword, wantError: ErrPasswordUnchanged},
+		{name: "preserves the account MFA requirement", newPassword: changedPasswordTestValue, requireMFA: true, wantError: ErrSessionNotActive},
+		{name: "replaces the password after an MFA sign-in", newPassword: changedPasswordTestValue, requireMFA: true, verifiedMFA: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newPasskeyAuthenticationFixture(t, 11)
+			manager := fixture.manager
+			ctx := t.Context()
+			originalHash := currentPasswordLoginHash(t)
+			if _, err := manager.db.Write().ExecContext(ctx, `
+				INSERT INTO password_credentials (user_id, password_hash) VALUES (?, ?)`,
+				fixture.userID, originalHash,
+			); err != nil {
+				t.Fatal(err)
+			}
+			assurance := AssuranceLevelSingleFactor
+			if test.verifiedMFA {
+				assurance = AssuranceLevelMultiFactor
+			}
+			current, err := manager.CreateAuthenticatedSession(ctx, fixture.userID, "current browser", AuthenticationMethodPassword, assurance)
+			if err != nil {
+				t.Fatal(err)
+			}
+			other, err := manager.CreateAuthenticatedSession(ctx, fixture.userID, "other browser", AuthenticationMethodPassword, AssuranceLevelSingleFactor)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if steppedUp, err := manager.RecordSessionStepUp(ctx, current.UserID, current.ID, AuthenticationMethodPasskey); err != nil || !steppedUp {
+				t.Fatalf("record recent passkey step-up: %t, %v", steppedUp, err)
+			}
+			options := PasswordChangeOptions{
+				SessionToken: current.Token,
+				NewPassword:  test.newPassword,
+				Passkey:      &PasswordChangePasskeyConfirmation{Origin: origin, Source: source, ResponseJSON: []byte(`{"assertion":true}`)},
+			}
+			if result, err := manager.ChangePassword(ctx, options); result != nil || !errors.Is(err, ErrPasskeyAuthenticationInvalid) {
+				t.Fatalf("change without a fresh assertion = %#v, %v", result, err)
+			}
+			challenge, err := manager.StartPasskeyStepUp(ctx, current.Token, origin, source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			options.Passkey.ChallengeToken = challenge.Challenge.Token
+			options.SessionToken = other.Token
+			if result, err := manager.ChangePassword(ctx, options); result != nil || !errors.Is(err, ErrSecuritySessionInvalid) {
+				t.Fatalf("change in another session = %#v, %v", result, err)
+			}
+			options.SessionToken = current.Token
+			if test.requireMFA {
+				if _, err := manager.db.Write().ExecContext(ctx, "UPDATE users SET mfa_required = 1 WHERE id = ?", fixture.userID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result, err := manager.ChangePassword(ctx, options)
+			if !errors.Is(err, test.wantError) {
+				t.Fatalf("change with assertion error = %v, want %v", err, test.wantError)
+			}
+			var storedHash string
+			if err := manager.db.Read().QueryRowContext(ctx, `
+				SELECT password_hash FROM password_credentials WHERE user_id = ?`, fixture.userID,
+			).Scan(&storedHash); err != nil {
+				t.Fatal(err)
+			}
+			if test.wantError != nil {
+				if result != nil || storedHash != originalHash {
+					t.Fatal("rejected passkey password change replaced the credential")
+				}
+				if session, err := manager.GetSessionByToken(ctx, other.Token); err != nil || session == nil {
+					t.Fatalf("other session after rejection = %#v, %v", session, err)
+				}
+				return
+			}
+			if result == nil || result.Session == nil || result.RevokedSessions != 1 || result.Session.Token == current.Token ||
+				result.Session.StepUpMethod != AuthenticationMethodPasskey || result.Session.StepUpAt == nil ||
+				!result.Session.StepUpAt.Equal(fixture.clock.now) || result.Session.AssuranceLevel != current.AssuranceLevel {
+				t.Fatalf("passkey password change result = %#v", result)
+			}
+			if matches, _, err := VerifyPassword(storedHash, test.newPassword); err != nil || !matches {
+				t.Fatalf("verify new password = %t, %v", matches, err)
+			}
+			for _, prior := range []*Session{current, other} {
+				if session, err := manager.GetSessionByToken(ctx, prior.Token); err != nil || session != nil {
+					t.Fatalf("prior session %q after change = %#v, %v", prior.ID, session, err)
+				}
+			}
+			options.SessionToken = result.Session.Token
+			if replay, err := manager.ChangePassword(ctx, options); replay != nil || !errors.Is(err, ErrPasskeyAuthenticationInvalid) {
+				t.Fatalf("replayed assertion = %#v, %v", replay, err)
+			}
+		})
+	}
+}
+
 func TestChangePasswordRejectsInvalidCurrentAndNewPasswordsWithoutSideEffects(t *testing.T) {
 	tests := []struct {
 		name            string

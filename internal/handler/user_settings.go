@@ -12,7 +12,8 @@ import (
 func (h *Handler) registerSecuritySettingsRoutes(register func(string, http.HandlerFunc)) {
 	register("GET "+securityActivityPath, h.handleSecurityActivityPage)
 	register("GET /settings/security/sessions/history", h.handleSecuritySessionHistory)
-	register("POST /settings/security/password", h.handleChangePassword)
+	register("POST "+passwordChangePath, h.handleChangePassword)
+	register("POST "+passwordChangePasskeyPath, h.handleChangePasswordWithPasskey)
 	register("POST "+securityStepUpPath, h.handleSecurityStepUp)
 	register("POST "+securityTOTPStartPath, h.handleSecurityTOTPStart)
 	register("POST "+securityTOTPConfirmPath, h.handleSecurityTOTPConfirm)

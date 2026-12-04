@@ -4831,6 +4831,7 @@
   "security.passkeys.verify_note": "Bestätige oben diese Sitzung, bevor du Passkeys hinzufügst oder entfernst.",
   "security.password.change": "Passwort ändern",
   "security.password.change_description": "Beim Ändern des Passworts werden alle anderen Browser und Geräte abgemeldet. Dieser Browser erhält eine neue Sitzung.",
+  "security.password.change_with_passkey": "Mit Passkey ändern",
   "security.password.confirm": "Neues Passwort bestätigen",
   "security.password.current": "Aktuelles Passwort",
   "security.password.has": "Dieses Konto kann sich mit einem Passwort anmelden.",

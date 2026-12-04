@@ -209,6 +209,44 @@ func TestPasswordChangeErrorsDoNotEchoCredentialsOrMutateSession(t *testing.T) {
 	}
 }
 
+func TestPasskeyPasswordChangeRequiresEndpointCSRFAndFreshAssertion(t *testing.T) {
+	_, manager, mux, current, other := passwordSecurityStack(t)
+	stack := manager.Middleware(mux)
+	if steppedUp, err := manager.RecordSessionStepUp(t.Context(), current.UserID, current.ID, auth.AuthenticationMethodPasskey); err != nil || !steppedUp {
+		t.Fatalf("record recent passkey step-up: %t, %v", steppedUp, err)
+	}
+	for _, test := range []struct {
+		name      string
+		proofPath string
+		want      int
+	}{
+		{name: "no csrf", want: http.StatusForbidden},
+		{name: "old password endpoint csrf", proofPath: passwordChangePath, want: http.StatusForbidden},
+		{name: "correct csrf but assertion missing", proofPath: passwordChangePasskeyPath, want: http.StatusGone},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			body := `{"new_password":"a unique replacement password","confirm_password":"a unique replacement password","assertion":{}}`
+			request := httptest.NewRequest(http.MethodPost, passwordChangePasskeyPath, strings.NewReader(body))
+			request.Header.Set("Content-Type", "application/json")
+			request.AddCookie(&http.Cookie{Name: "gofer_session", Value: current.Token})
+			if test.proofPath != "" {
+				request.Header.Set(auth.CSRFHeaderName, csrfProofForSession(t, manager, current.Token, test.proofPath))
+			}
+			recorder := httptest.NewRecorder()
+			stack.ServeHTTP(recorder, request)
+			if recorder.Code != test.want || responseCookie(recorder, "gofer_session", true) != nil ||
+				strings.Contains(recorder.Body.String(), "a unique replacement password") {
+				t.Fatalf("passkey password change response = %d %q", recorder.Code, recorder.Body.String())
+			}
+		})
+	}
+	for _, prior := range []*auth.Session{current, other} {
+		if session, err := manager.GetSessionByToken(t.Context(), prior.Token); err != nil || session == nil {
+			t.Fatalf("session %q after rejected change = %#v, %v", prior.ID, session, err)
+		}
+	}
+}
+
 func TestPasswordChangeRequiresStrongVerificationForAdministrator(t *testing.T) {
 	handler, manager, _ := newLocalLoginHandler(t, auth.UserStatusActive, true, true, true, false)
 	current, err := manager.CreateAuthenticatedSession(

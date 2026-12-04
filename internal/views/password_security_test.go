@@ -75,6 +75,39 @@ func TestPasswordSecuritySettingsDoesNotOfferChangeWithoutCredential(t *testing.
 	}
 }
 
+func TestPasswordChangeWithPasskeyRendersSeparateConfirmationForm(t *testing.T) {
+	var output bytes.Buffer
+	data := PasswordSecurityData{
+		HasPassword: true,
+		HasPasskey:  true,
+		CSRFToken:   "password-proof",
+		CSRFTokens: map[string]string{
+			"/settings/security/passkeys/step-up/start": "start-proof",
+			"/settings/security/password/passkey":       "finish-proof",
+		},
+	}
+	if err := PasswordSecuritySettings(data).Render(context.Background(), &output); err != nil {
+		t.Fatal(err)
+	}
+	html := output.String()
+	formStart := strings.Index(html, `action="/settings/security/password/passkey"`)
+	if formStart < 0 {
+		t.Fatal("missing passkey password change form")
+	}
+	passkeyForm, _, _ := strings.Cut(html[formStart:], "</form>")
+	for _, want := range []string{
+		"data-passkey-authentication", "data-passkey-password-change", `data-start-csrf="start-proof"`,
+		`data-finish-csrf="finish-proof"`, `name="new_password"`, `name="confirm_password"`, "Change with a passkey",
+	} {
+		if !strings.Contains(passkeyForm, want) {
+			t.Errorf("passkey password change form missing %q", want)
+		}
+	}
+	if strings.Contains(passkeyForm, `name="current_password"`) || !strings.Contains(html[:formStart], `name="current_password"`) {
+		t.Fatal("the current password field must only appear in the password confirmation form")
+	}
+}
+
 func TestPasswordSecuritySettingsRendersLocalLoginIdentifiersReadOnlyAndEscaped(t *testing.T) {
 	var output bytes.Buffer
 	if err := PasswordSecuritySettings(PasswordSecurityData{

@@ -4832,6 +4832,7 @@
   "security.passkeys.verify_note": "Verifique esta sessão acima antes de adicionar ou remover chaves de acesso.",
   "security.password.change": "Alterar senha",
   "security.password.change_description": "Alterar sua senha desconecta todos os outros navegadores e dispositivos. Este navegador recebe uma nova sessão.",
+  "security.password.change_with_passkey": "Alterar com uma chave de acesso",
   "security.password.confirm": "Confirme a nova senha",
   "security.password.current": "Senha atual",
   "security.password.has": "Esta conta pode entrar com senha.",

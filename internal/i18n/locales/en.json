@@ -4832,6 +4832,7 @@
   "security.passkeys.verify_note": "Verify this session above before adding or removing passkeys.",
   "security.password.change": "Change password",
   "security.password.change_description": "Changing your password signs out every other browser and device. This browser receives a fresh session.",
+  "security.password.change_with_passkey": "Change with a passkey",
   "security.password.confirm": "Confirm new password",
   "security.password.current": "Current password",
   "security.password.has": "This account can sign in with a password.",
